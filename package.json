@@ -1,0 +1,55 @@
+{
+  "name": "@tyzco/agent-mesh",
+  "version": "1.0.0",
+  "description": "Local-first native session hydration, 0-LLM-cost 4-tier memory compression, and disk-verified handoff proofs across OpenAI Codex, Antigravity, and Claude Code.",
+  "type": "module",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/tyzco/agent-mesh.git"
+  },
+  "homepage": "https://github.com/tyzco/agent-mesh#readme",
+  "bugs": {
+    "url": "https://github.com/tyzco/agent-mesh/issues"
+  },
+  "bin": {
+    "agent-mesh": "./dist/cli.js"
+  },
+  "main": "./dist/index.js",
+  "files": [
+    "dist",
+    "ui",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "scripts": {
+    "build": "tsc",
+    "prepare": "npm run build",
+    "dev": "tsx src/cli.ts",
+    "test": "npm run build && node --import tsx --test test/*.test.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "keywords": [
+    "agent-mesh",
+    "codex",
+    "claude-code",
+    "antigravity",
+    "session-handoff",
+    "session-migration",
+    "mcp",
+    "context-compression",
+    "local-first"
+  ],
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.12.1",
+    "zod": "^3.24.2"
+  },
+  "devDependencies": {
+    "@types/node": "^22.15.0",
+    "tsx": "^4.19.3",
+    "typescript": "^5.8.3"
+  }
+}
