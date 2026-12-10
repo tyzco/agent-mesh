@@ -10,6 +10,9 @@ export const codexAdapter: AgentAdapter = {
       "codex",
       "/opt/homebrew/bin/codex",
       "/usr/local/bin/codex",
+      ...(process.platform === "darwin"
+        ? ["/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex"]
+        : []),
     ]);
   },
 

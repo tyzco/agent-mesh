@@ -32,7 +32,7 @@ describe("remote Streamable HTTP /mcp & SSE live runs", () => {
     fs.rmSync(tmpProject, { recursive: true, force: true });
   });
 
-  it("blocks unauthenticated /mcp and serves all 12 MCP tools over Streamable HTTP with Bearer token", async () => {
+  it("blocks unauthenticated /mcp and advertises the collaboration tool over Streamable HTTP with Bearer token", async () => {
     const unauth = await fetch(`${running.url}/mcp`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -52,7 +52,13 @@ describe("remote Streamable HTTP /mcp & SSE live runs", () => {
     await client.connect(transport);
     try {
       const tools = await client.listTools();
-      assert.equal(tools.tools.length, 14);
+      assert.ok(tools.tools.some((tool) => tool.name === "mesh_collaborate"));
+      const refused = await client.callTool({
+        name: "mesh_collaborate",
+        arguments: { command: { action: "open", key: "demo", title: "Demo", brief: "Draft", acceptance: "Review" } },
+      });
+      assert.equal(refused.isError, true);
+      assert.match((refused.content as Array<{ text: string }>)[0].text, /disabled in safe demo/);
 
       await client.callTool({
         name: "mesh_post_delta",

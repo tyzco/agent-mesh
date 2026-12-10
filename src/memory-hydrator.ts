@@ -26,8 +26,9 @@ export interface TieredMemorySnapshot {
   l0MemoryPath?: string;
   l0Summary: string;
   l0Tokens: number;
-  /** L1: Most recent K turns preserved 100% verbatim for native scrollback restoration */
+  /** L1: Recent normalized text with explicit clipping markers. */
   l1VerbatimTurns: PortableTurn[];
+  l1TruncatedIndices: number[];
   l1Tokens: number;
   /** L2: Distant turns (1..N-K) compressed via density scoring + dedup + noise removal */
   l2DistantTurnCount: number;
@@ -61,7 +62,7 @@ export interface HydratedClaudeResult {
 
 export interface HydrationProofReceipt {
   verified: boolean;
-  mode: "native_hydrated" | "api_seeded" | "preview_only";
+  mode: "native_hydrated" | "api_seeded" | "local_handoff" | "preview_only";
   packetId: string;
   sourceSessionId: string;
   projectRoot: string;
@@ -77,14 +78,15 @@ export interface HydrationProofReceipt {
   /** 2. L1 verbatim fidelity proof */
   l1RequestedTurns: number;
   l1WrittenTurns: number;
+  l1TruncatedCount: number;
   l1ExactMatchPct: number;
   l1Samples: Array<{ index: number; role: string; snippet: string }>;
-  /** 3. Key technical entity preservation proof */
+  /** 3. File path references present in the local artifact. */
   sourceFilesCount: number;
   preservedFilesCount: number;
   fileRetentionPct: number;
   preservedFiles: string[];
-  /** 4. Compression & L3 zero-loss recall proof */
+  /** 4. Compression estimate and one sample from the local archive. */
   totalTurns: number;
   l2DistantTurns: number;
   totalInjectedTokens: number;
@@ -183,10 +185,9 @@ export function consolidateProjectMemoryMd(
 }
 
 /**
- * Builds the 4-Tier Lossless Memory Snapshot:
+ * Builds the four-tier text handoff:
  * - L0: Long-term MEMORY.md (<=200 lines)
- * - L1: Most recent `recentVerbatimTurns` (default 8 turns = 4 user/assistant pairs) kept 100% VERBATIM
- *       so scrolling up in the destination client feels identical to native history!
+ * - L1: Up to `recentVerbatimTurns` text messages, which may be clipped to fit.
  * - L2: Distant turns (1..N-K) compressed with noise removal + Jaccard dedup + density scoring
  * - L3: Full transcript archived to disk for 0-token lazy MCP recall (`mesh_read_handoff_turn`)
  */
@@ -209,6 +210,7 @@ export function buildTieredMemorySnapshot(options: {
 
   // 2. Partition into L1 (verbatim recent tail) vs L2 (distant history to compact)
   const l1VerbatimTurns: PortableTurn[] = [];
+  const l1TruncatedIndices: number[] = [];
   let l1Tokens = 0;
   for (let i = allTurns.length - 1; i >= 0 && l1VerbatimTurns.length < recentLimit; i -= 1) {
     const t = allTurns[i];
@@ -217,6 +219,7 @@ export function buildTieredMemorySnapshot(options: {
     const safeText = t.text.length > 3200 ? `${t.text.slice(0, 3200)}\n…[单轮超长已截断，完整原文见 MCP 归档 #T${t.index}]` : t.text;
     const tok = estimateTokens(safeText) + 12;
     if (l1VerbatimTurns.length >= 2 && l1Tokens + tok > verbatimTokenCap) break;
+    if (safeText !== t.text) l1TruncatedIndices.push(t.index);
     l1VerbatimTurns.unshift({ ...t, text: safeText });
     l1Tokens += tok;
   }
@@ -246,7 +249,7 @@ export function buildTieredMemorySnapshot(options: {
     `[agent-mesh 四层跨平台记忆还原 · ${options.session.platform} → ${options.targetPlatform}]`,
     `会话标题：${normalized.title}`,
     `项目目录：${normalized.projectRoot}${git.isGitRepo && git.branch ? ` (branch: ${git.branch})` : ""}`,
-    `历史结构：共 ${allTurns.length} 轮 → 远期 ${distantTurnCount} 轮已高密度压缩于此，下方紧接最近 ${l1VerbatimTurns.length} 轮 100% 原样对话记录。`,
+    `历史结构：共 ${allTurns.length} 轮 → 远期 ${distantTurnCount} 轮已高密度压缩于此，下方紧接最近 ${l1VerbatimTurns.length} 条文本记录。`,
   ];
 
   if (distantTurnCount > 0) {
@@ -277,11 +280,15 @@ export function buildTieredMemorySnapshot(options: {
   } else {
     l2Lines.push(
       "",
-      `本会话共 ${allTurns.length} 轮，已全部 100% 原样还原在下方对话历史中，零摘要损耗。`,
+      `本会话提取 ${allTurns.length} 条文本，下方附最近 ${l1VerbatimTurns.length} 条。`,
     );
     if (packet.modifiedFiles.length > 0) {
       l2Lines.push(`- 涉及改动文件：${packet.modifiedFiles.slice(0, 10).map((f) => `\`${f}\``).join(", ")}`);
     }
+  }
+
+  if (l1TruncatedIndices.length) {
+    l2Lines.push(`- 已截断的近期条目：${l1TruncatedIndices.map((i) => `#T${i}`).join(", ")}。完整可提取文本见归档。`);
   }
 
   const l2CompactedSummary = l2Lines.join("\n");
@@ -305,6 +312,7 @@ export function buildTieredMemorySnapshot(options: {
     l0Summary: l0.content,
     l0Tokens,
     l1VerbatimTurns,
+    l1TruncatedIndices,
     l1Tokens,
     l2DistantTurnCount: distantTurnCount,
     l2CompactedSummary,
@@ -495,7 +503,7 @@ export function hydrateClaudeSession(
   pushClaudeTurn("user", snapshot.l2CompactedSummary);
   pushClaudeTurn(
     "assistant",
-    `已接手「${snapshot.title}」（远期 ${snapshot.l2DistantTurnCount} 轮已压缩，下方还原最近 ${snapshot.l1VerbatimTurns.length} 轮完整对话；如需更早原文将通过 MCP \`mesh_read_handoff_turn\` 按需取回）。`,
+    `已接手「${snapshot.title}」（远期 ${snapshot.l2DistantTurnCount} 轮已压缩，下方还原最近 ${snapshot.l1VerbatimTurns.length} 条文本；如需更早原文将通过 MCP \`mesh_read_handoff_turn\` 按需取回）。`,
   );
 
   // L1 Verbatim Recent Turns
@@ -521,7 +529,7 @@ export function formatAntigravityHydratedSeed(snapshot: TieredMemorySnapshot): s
     snapshot.l2CompactedSummary,
     "",
     `---`,
-    `### 最近 ${snapshot.l1VerbatimTurns.length} 轮原样对话还原 (L1 Verbatim Scrollback)`,
+    `### 最近 ${snapshot.l1VerbatimTurns.length} 条近期对话 (L1 Recent Text)`,
     "",
   ];
   for (const t of snapshot.l1VerbatimTurns) {
@@ -542,7 +550,7 @@ export function formatAntigravityHydratedSeed(snapshot: TieredMemorySnapshot): s
  */
 export function verifyHydrationReceipt(options: {
   snapshot: TieredMemorySnapshot;
-  mode: "native_hydrated" | "api_seeded" | "preview_only";
+  mode: "native_hydrated" | "api_seeded" | "local_handoff" | "preview_only";
   artifactPath?: string;
   nativeTarget: SessionPlatform;
   honestCaveat?: string;
@@ -553,8 +561,9 @@ export function verifyHydrationReceipt(options: {
   let artifactBytes = 0;
   let artifactSha256Short: string | undefined;
   let nativeFormatValid = false;
-  let nativeFormatNote = "演示/预演模式未落盘";
+  let nativeFormatNote = "未找到可校验的目标原生文件";
   let writtenText = "";
+  let exactHits = 0;
 
   if (artifactPath && fs.existsSync(artifactPath)) {
     const rawBuf = fs.readFileSync(artifactPath);
@@ -563,57 +572,54 @@ export function verifyHydrationReceipt(options: {
     artifactSha256Short = crypto.createHash("sha256").update(rawBuf).digest("hex").slice(0, 12);
     writtenText = rawBuf.toString("utf8");
 
-    if (nativeTarget === "codex" && artifactPath.endsWith(".jsonl")) {
-      const lines = writtenText.trim().split("\n").filter(Boolean);
+    if (mode === "native_hydrated" && artifactPath.endsWith(".jsonl") &&
+        (nativeTarget === "codex" || nativeTarget === "claude")) {
+      type Message = {
+        type?: string;
+        role?: string;
+        content?: string | Array<{ type?: string; text?: string }>;
+      };
+      type Record = Message & { payload?: Message; message?: Message; uuid?: string; parentUuid?: string | null };
       try {
-        const parsed = lines.map((l) => JSON.parse(l) as { type?: string });
-        const hasMeta = parsed[0]?.type === "session_meta";
-        const respCount = parsed.filter((r) => r.type === "response_item").length;
-        nativeFormatValid = hasMeta && respCount >= snapshot.l1VerbatimTurns.length;
-        nativeFormatNote = nativeFormatValid
-          ? `Codex 原生 JSONL 校验通过（${lines.length} 条记录 · ${respCount} 条原生对话项）`
-          : "Codex JSONL 结构不完整";
-      } catch {
-        nativeFormatValid = false;
-        nativeFormatNote = "Codex JSONL 解析异常";
-      }
-    } else if (nativeTarget === "claude" && artifactPath.endsWith(".jsonl")) {
-      const lines = writtenText.trim().split("\n").filter(Boolean);
-      try {
-        const parsed = lines.map((l) => JSON.parse(l) as { uuid?: string; parentUuid?: string | null });
-        let chainOk = parsed.length >= snapshot.l1VerbatimTurns.length && parsed[0]?.parentUuid === null;
-        for (let i = 1; i < parsed.length && chainOk; i += 1) {
-          if (parsed[i].parentUuid !== parsed[i - 1].uuid) chainOk = false;
+        const parsed = writtenText.trim().split("\n").map((line) => JSON.parse(line) as Record);
+        const codex = nativeTarget === "codex";
+        const validHeader = codex
+          ? parsed[0]?.type === "session_meta"
+          : parsed.every((r, i) => Boolean(r.uuid) && r.parentUuid === (i ? parsed[i - 1].uuid : null));
+        const messages = codex
+          ? parsed.filter((r) => r.type === "response_item").map((r) => r.payload)
+          : parsed.map((r) => r.message);
+        const expectedCount = snapshot.l1VerbatimTurns.length + 2;
+        nativeFormatValid = validHeader && messages.length === expectedCount && messages.every(
+          (m) => m && (m.role === "user" || m.role === "assistant") &&
+            (typeof m.content === "string" || (Array.isArray(m.content) && m.content.length === 1 &&
+              typeof m.content[0]?.text === "string")),
+        );
+        if (nativeFormatValid) {
+          const truncated = new Set(snapshot.l1TruncatedIndices);
+          exactHits = snapshot.l1VerbatimTurns.filter((expected, i) => {
+            const actual = messages[i + 2];
+            const role = expected.role === "user" ? "user" : "assistant";
+            const text = typeof actual?.content === "string" ? actual.content : actual?.content?.[0]?.text;
+            return !truncated.has(expected.index) && actual?.role === role && text === expected.text;
+          }).length;
         }
-        nativeFormatValid = chainOk;
-        nativeFormatNote = chainOk
-          ? `Claude Code 原生 JSONL 链完整（${parsed.length} 轮 parentUuid 链闭环）`
-          : "Claude parentUuid 链断裂";
+        nativeFormatNote = nativeFormatValid
+          ? "已检查原生 JSONL 文件及对话顺序。客户端能否恢复需另行验证。"
+          : "原生 JSONL 结构或消息条数不符合本次交接。";
       } catch {
-        nativeFormatValid = false;
-        nativeFormatNote = "Claude JSONL 解析异常";
+        nativeFormatNote = "原生 JSONL 解析异常。";
       }
-    } else {
-      nativeFormatValid = artifactBytes > 0;
-      nativeFormatNote = `已通过官方接口注入并落盘交接单（${Math.max(1, Math.round(artifactBytes / 1024))} KB）`;
     }
-  } else if (mode === "preview_only") {
-    writtenText = `${snapshot.l2CompactedSummary}\n${snapshot.l1VerbatimTurns.map((t) => t.text).join("\n")}`;
-    nativeFormatValid = true;
-    nativeFormatNote = "当前为预演预览（点击一键打开即落盘并校验）";
   }
 
-  // Verify exact L1 verbatim presence inside written artifact
-  let exactHits = 0;
-  for (const t of snapshot.l1VerbatimTurns) {
-    const probe = t.text.slice(0, 120).trim();
-    if (!probe || writtenText.includes(probe) || writtenText.includes(JSON.stringify(probe).slice(1, -1))) {
-      exactHits += 1;
-    }
-  }
+  if (mode === "preview_only") nativeFormatNote = "目标会话仅预览，原生历史未写入。";
+  if (mode === "local_handoff") nativeFormatNote = "仅核对本地交接文件，目标会话尚未读回核验。";
+  if (mode === "api_seeded") nativeFormatNote = "已收到 API 提交回执。磁盘凭证对应本地交接文件，目标内容尚未读回核验。";
+
   const l1RequestedTurns = snapshot.l1VerbatimTurns.length;
   const l1ExactMatchPct =
-    l1RequestedTurns > 0 ? Math.round((exactHits / l1RequestedTurns) * 100) : 100;
+    l1RequestedTurns > 0 ? Math.round((exactHits / l1RequestedTurns) * 100) : 0;
 
   // Verify key modified files survived into written memory
   const sourceFiles = snapshot.modifiedFiles;
@@ -632,14 +638,16 @@ export function verifyHydrationReceipt(options: {
       const arch = JSON.parse(fs.readFileSync(snapshot.l3ArchivePath, "utf8")) as { turns?: PortableTurn[] };
       const sample = snapshot.l3OmittedIndex[0]?.index ?? arch.turns?.[0]?.index;
       l3SampleTurnIndex = sample;
-      l3RecallOk = Array.isArray(arch.turns) && arch.turns.length === snapshot.totalTurns;
+      l3RecallOk = Array.isArray(arch.turns) && arch.turns.length === snapshot.totalTurns &&
+        arch.turns.some((turn) => turn.index === sample && typeof turn.text === "string" && turn.text.length > 0);
     } catch {
       l3RecallOk = false;
     }
   }
 
   return {
-    verified: (mode === "preview_only" ? true : artifactExists) && nativeFormatValid && l1ExactMatchPct >= 95,
+    verified: mode === "native_hydrated" && artifactExists && nativeFormatValid &&
+      l1RequestedTurns > 0 && exactHits === l1RequestedTurns,
     mode,
     packetId: snapshot.packetId,
     sourceSessionId: snapshot.sourceSessionId,
@@ -654,6 +662,7 @@ export function verifyHydrationReceipt(options: {
     nativeFormatNote,
     l1RequestedTurns,
     l1WrittenTurns: exactHits,
+    l1TruncatedCount: snapshot.l1TruncatedIndices.length,
     l1ExactMatchPct,
     l1Samples: snapshot.l1VerbatimTurns.slice(-4).map((t) => ({
       index: t.index,

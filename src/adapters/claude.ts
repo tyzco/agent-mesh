@@ -15,7 +15,8 @@ export const claudeAdapter: AgentAdapter = {
   parseOutput(stdout: string, stderr: string): string {
     if (!stdout) return stderr;
     try {
-      const parsed = JSON.parse(stdout) as { result?: string; content?: string };
+      const parsed = JSON.parse(stdout) as { result?: string; content?: string; is_error?: boolean };
+      if (parsed.is_error) return "";
       if (typeof parsed.result === "string") return parsed.result.trim();
       if (typeof parsed.content === "string") return parsed.content.trim();
     } catch {

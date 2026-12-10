@@ -15,10 +15,16 @@ export const antigravityAdapter: AgentAdapter = {
   },
 
   buildArgs(prompt: string): string[] {
-    return ["chat", "--no-interactive", prompt];
+    return ["-p", prompt, "--output-format", "json"];
   },
 
-  parseOutput(stdout: string, stderr: string): string {
-    return stdout || stderr;
+  parseOutput(stdout: string): string {
+    if (!stdout) return "";
+    try {
+      const result = JSON.parse(stdout) as { status?: string; response?: string };
+      return result.status === "SUCCESS" && typeof result.response === "string" ? result.response.trim() : "";
+    } catch {
+      return "";
+    }
   },
 };

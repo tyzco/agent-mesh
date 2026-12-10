@@ -1,7 +1,9 @@
 #!/usr/bin/env node
+import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { buildCapsule } from "./capsule.js";
+import { collaborate } from "./collaboration.js";
 import { getGitSnapshot } from "./git.js";
 import { installMcpClients, runDoctor, type ClientTarget } from "./installer.js";
 import { startStdioMcpServer } from "./mcp-server.js";
@@ -34,6 +36,8 @@ Usage:
                                                       Launch the visual multi-agent dashboard
   agent-mesh install [--client claude|codex|antigravity|all] [--dry-run]
                                                       Register agent-mesh MCP into client configs
+  agent-mesh collaborate [--project <dir>] [--input <json-file>]
+                                                      Manage collaboration; reads JSON from stdin by default
   agent-mesh doctor                                   Check local CLIs & MCP registrations
   agent-mesh capsule [--project <dir>] [--focus <q>]  Preview the low-token Context Capsule
   agent-mesh status [--project <dir>]                 Show blackboard summary & quota status
@@ -136,6 +140,13 @@ async function main(): Promise<void> {
         2,
       ),
     );
+    return;
+  }
+
+  if (cmd === "collaborate") {
+    const root = parseFlag(args, "--project") ?? process.cwd();
+    const input = fs.readFileSync(parseFlag(args, "--input") ?? 0, "utf8");
+    console.log(JSON.stringify(await collaborate(root, JSON.parse(input)), null, 2));
     return;
   }
 

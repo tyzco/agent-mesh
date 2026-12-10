@@ -29,6 +29,32 @@ export type TaskStatus =
   | "blocked"
   | "failed";
 
+export interface CollaborationReceipt {
+  kind: "checkpoint" | "blocked" | "review";
+  summary: string;
+  next?: string;
+  evidence: string[];
+}
+
+export interface CollaborationAttempt {
+  id: string;
+  agent: string;
+  requestId: string;
+  startedAt: string;
+  worktree?: { worktreePath: string; branchName: string };
+  checkpoint?: CollaborationReceipt;
+  receipt?: CollaborationReceipt;
+  reviewFeedback?: string;
+  finishedAt?: string;
+}
+
+export interface CollaborationTask {
+  key: string;
+  dependsOn: string[];
+  attempts: CollaborationAttempt[];
+  approval?: { attemptId: string; evidence: string; acceptedAt: string };
+}
+
 export interface MeshTask {
   id: string;
   title: string;
@@ -42,6 +68,7 @@ export interface MeshTask {
   worktreePath?: string;
   worktreeBranch?: string;
   capsuleTokens?: number;
+  collaboration?: CollaborationTask;
   createdAt: string;
   updatedAt: string;
 }

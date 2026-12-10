@@ -11,3 +11,4 @@ export * from "./session-bridge.js";
 export * from "./mcp-server.js";
 export * from "./installer.js";
 export * from "./ui-server.js";
+export * from "./collaboration.js";

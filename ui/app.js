@@ -776,10 +776,10 @@
 
     const modeLabel =
       receipt.mode === "native_hydrated"
-        ? "实盘原生落盘 · 已复核"
+        ? (receipt.verified ? "原生文件已校验" : "原生文件未完全通过")
         : receipt.mode === "api_seeded"
-          ? "官方接口注入 · 已复核"
-          : "预演透明核验 · 未改磁盘";
+          ? "API 已返回会话 · 内容待核验"
+          : receipt.mode === "local_handoff" ? "本地交接 · 目标待核验" : "预览 · 目标原生历史未写入";
     if (titleEl) {
       titleEl.textContent = `${providerLabel(receipt.sourcePlatform)} → ${providerLabel(receipt.targetPlatform)} 核验凭证`;
     }
@@ -811,12 +811,12 @@
     body.innerHTML = `
       <div class="proof-kpi-grid">
         <div class="proof-kpi">
-          <strong>${esc(receipt.l1ExactMatchPct)}%</strong>
-          <span>L1 原文一致 (${esc(receipt.l1WrittenTurns)}/${esc(receipt.l1RequestedTurns)} 轮)</span>
+          <strong>${receipt.nativeFormatValid ? `${esc(receipt.l1ExactMatchPct)}%` : "待核验"}</strong>
+          <span>L1 全文与顺序一致 (${esc(receipt.l1WrittenTurns)}/${esc(receipt.l1RequestedTurns)} 条)${receipt.l1TruncatedCount ? ` · 已截断 ${esc(receipt.l1TruncatedCount)} 条` : ""}</span>
         </div>
         <div class="proof-kpi">
           <strong>${esc(receipt.fileRetentionPct)}%</strong>
-          <span>改动文件保留 (${esc(receipt.preservedFilesCount)}/${esc(receipt.sourceFilesCount)})</span>
+          <span>交接中提及的文件路径 (${esc(receipt.preservedFilesCount)}/${esc(receipt.sourceFilesCount)})</span>
         </div>
         <div class="proof-kpi">
           <strong>省 ${esc(receipt.compressionPct)}%</strong>
@@ -856,7 +856,7 @@
 
       <div class="proof-card">
         <div class="proof-card-head">
-          <span>3. 远期 L3 零损归档现场抽查</span>
+          <span>3. L3 归档现场抽查</span>
           <span style="font-size:11px;color:var(--muted)">远期压缩 ${esc(receipt.l2DistantTurns)} 轮</span>
         </div>
         ${filesHtml}

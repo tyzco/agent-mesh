@@ -4,6 +4,7 @@ import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js"
 import { z } from "zod";
 import { getAdapter } from "./adapters/index.js";
 import { buildCapsule } from "./capsule.js";
+import { collaborate } from "./collaboration.js";
 import { getGitSnapshot } from "./git.js";
 import { executeSeamlessHandoff } from "./handoff.js";
 import { readHandoffArchiveTurn } from "./portable-handoff.js";
@@ -44,7 +45,7 @@ const TASK_STATUSES = [
   "failed",
 ] as const;
 
-export function createMeshMcpServer(defaultProjectRoot?: string): McpServer {
+export function createMeshMcpServer(defaultProjectRoot?: string, safeDemo = false): McpServer {
   const resolveRoot = (projectRoot?: string): string =>
     path.resolve(projectRoot || defaultProjectRoot || process.cwd());
 
@@ -52,6 +53,20 @@ export function createMeshMcpServer(defaultProjectRoot?: string): McpServer {
     name: "agent-mesh",
     version: "0.1.0",
   });
+
+  server.tool(
+    "mesh_collaborate",
+    "Create and hand off a durable task. open: key, title, brief, acceptance, optional dependsOn[]. " +
+      "get: taskId. claim/run: taskId, agent, requestId; run additionally accepts isolate and timeoutMs. " +
+      "report: taskId, attemptId, kind (checkpoint/blocked/review), summary, optional next/evidence[]. " +
+      "accept: taskId, attemptId, evidence. request_changes: taskId, attemptId, feedback.",
+    { projectRoot: z.string().optional(), command: z.record(z.unknown()) },
+    async ({ projectRoot, command }) => {
+      if (safeDemo && command.action !== "get") throw new Error("Collaboration changes are disabled in safe demo.");
+      const result = await collaborate(resolveRoot(projectRoot), command);
+      return { content: [{ type: "text", text: JSON.stringify(result, null, 2) }] };
+    },
+  );
 
   server.tool(
     "mesh_get_capsule",

@@ -39,6 +39,7 @@ describe("agent-mesh MCP stdio end-to-end", () => {
       const toolNames = toolsRes.tools.map((t) => t.name).sort();
       assert.deepEqual(toolNames, [
         "mesh_batch_balance",
+        "mesh_collaborate",
         "mesh_dispatch_task",
         "mesh_get_capsule",
         "mesh_handoff",
@@ -53,6 +54,18 @@ describe("agent-mesh MCP stdio end-to-end", () => {
         "mesh_sync_local",
         "mesh_task_upsert",
       ]);
+
+      const opened = await client.callTool({
+        name: "mesh_collaborate",
+        arguments: { command: { action: "open", key: "orders", title: "Orders", brief: "Draft", acceptance: "Review" } },
+      });
+      assert.equal(opened.isError, undefined);
+      const taskId = JSON.parse((opened.content as Array<{ text: string }>)[0].text).id;
+      const assigned = await client.callTool({
+        name: "mesh_collaborate",
+        arguments: { command: { action: "claim", taskId, agent: "antigravity", requestId: "orders-first" } },
+      });
+      assert.match((assigned.content as Array<{ text: string }>)[0].text, /"claimed": true/);
 
       // Agent A (Codex) posts a contract + rejected alternative
       const postRes = await client.callTool({
