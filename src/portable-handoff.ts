@@ -989,13 +989,11 @@ export async function openSessionInTarget(options: {
     const launched = allowLaunch ? openMacApp("Antigravity") : false;
     const receipt = verifyHydrationReceipt({
       snapshot,
-      mode: delivery.deliveredMode === "antigravity_imported" ? "api_seeded" : "preview_only",
+      mode: delivery.deliveredMode === "antigravity_imported" ? "api_seeded"
+        : delivery.handoffFile ? "local_handoff" : "preview_only",
       artifactPath: delivery.handoffFile,
       nativeTarget: "antigravity",
-      honestCaveat:
-        delivery.deliveredMode === "antigravity_imported"
-          ? "Antigravity 官方接口仅开放首轮注入，已将 L2 远期摘要 + 最近 8 轮 L1 完整原文实录嵌入新会话首轮并置顶。"
-          : "当前为演示/离线预演模式，未修改本地磁盘或 Antigravity 侧栏。",
+      honestCaveat: "Antigravity 以首轮文本接收交接。原会话气泡与目标端实际继续效果未在此回执验证。",
     });
     return {
       ok: true,
@@ -1020,8 +1018,8 @@ export async function openSessionInTarget(options: {
       receipt,
       actionSummary:
         delivery.deliveredMode === "antigravity_imported"
-          ? `已核验还原至 Antigravity（L1 原文 ${receipt.l1ExactMatchPct}% 一致 · 省 ${snapshot.compressionPct}%），并置顶切至前台。`
-          : `已生成四层交接核验预演（最近 ${snapshot.l1VerbatimTurns.length} 轮原样 + 远期 ${snapshot.l2DistantTurnCount} 轮摘要 · 省 ${snapshot.compressionPct}%）。`,
+          ? "Antigravity API 已返回会话 ID，内容仍待目标端核验。"
+          : delivery.handoffFile ? "已保存本地交接文件，可在 Antigravity 中读取接手。" : "已生成 Antigravity 交接预览。",
     };
   }
 
@@ -1050,7 +1048,7 @@ export async function openSessionInTarget(options: {
     const copied = !safeDemo && !dryRun ? copyToClipboard(launched ? delivery.resumePrompt : launchCmd) : false;
     const receipt = verifyHydrationReceipt({
       snapshot,
-      mode: !safeDemo && !dryRun ? "native_hydrated" : "preview_only",
+      mode: safeDemo || dryRun ? "preview_only" : priorClaude?.sessionId ? "local_handoff" : "native_hydrated",
       artifactPath: hydratedPath,
       nativeTarget: "claude",
       honestCaveat:
@@ -1080,9 +1078,9 @@ export async function openSessionInTarget(options: {
       l1VerbatimCount: snapshot.l1VerbatimTurns.length,
       l2DistantCount: snapshot.l2DistantTurnCount,
       receipt,
-      actionSummary: launched
-        ? `已核验写入 Claude 原生历史（L1 原文 ${receipt.l1ExactMatchPct}% 一致 · 省 ${snapshot.compressionPct}%），往上划即见最近 ${snapshot.l1VerbatimTurns.length} 轮原样对话。`
-        : `已生成四层 Claude 核验预演（L1 最近 ${snapshot.l1VerbatimTurns.length} 轮原样 + 远期 ${snapshot.l2DistantTurnCount} 轮摘要 · 省 ${snapshot.compressionPct}%）。`,
+      actionSummary: receipt.verified ? "Claude 原生历史文件已校验，目标客户端续接待确认。"
+        : receipt.mode === "preview_only" ? "已生成 Claude 交接预览。"
+          : "Claude 交接已准备，目标端原文一致性待确认。",
     };
   }
 
@@ -1120,7 +1118,7 @@ export async function openSessionInTarget(options: {
   }
   const receipt = verifyHydrationReceipt({
     snapshot,
-    mode: !safeDemo && !dryRun ? "native_hydrated" : "preview_only",
+    mode: safeDemo || dryRun ? "preview_only" : priorCodex?.sessionId ? "local_handoff" : "native_hydrated",
     artifactPath: hydratedPath,
     nativeTarget: "codex",
     honestCaveat:
@@ -1150,10 +1148,8 @@ export async function openSessionInTarget(options: {
     l1VerbatimCount: snapshot.l1VerbatimTurns.length,
     l2DistantCount: snapshot.l2DistantTurnCount,
     receipt,
-    actionSummary: launched
-      ? codexBin
-        ? `已核验写入 Codex 原生历史（L1 原文 ${receipt.l1ExactMatchPct}% 一致 · 省 ${snapshot.compressionPct}%），往上划即见最近 ${snapshot.l1VerbatimTurns.length} 轮原样对话。`
-        : `已生成 Codex 原生历史（L1 原文 ${receipt.l1ExactMatchPct}% 一致 · 省 ${snapshot.compressionPct}%）并切至 ${detectCodexAppName() || "Visual Studio Code"}。`
-      : `已生成四层 Codex 核验预演（最近 ${snapshot.l1VerbatimTurns.length} 轮原样 + 远期 ${snapshot.l2DistantTurnCount} 轮摘要 · 省 ${snapshot.compressionPct}%）。`,
+    actionSummary: receipt.verified ? "Codex 原生历史文件已校验，目标客户端续接待确认。"
+      : receipt.mode === "preview_only" ? "已生成 Codex 交接预览。"
+        : "Codex 交接已准备，目标端原文一致性待确认。",
   };
 }

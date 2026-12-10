@@ -327,7 +327,6 @@ export function loadBlackboard(projectRoot: string): BlackboardState {
       tasks: [],
       messages: [],
     };
-    atomicWriteJson(bbPath, initial);
     return initial;
   }
   const parsed = JSON.parse(fs.readFileSync(bbPath, "utf8")) as BlackboardState;
@@ -341,6 +340,16 @@ export function loadBlackboard(projectRoot: string): BlackboardState {
 export function saveBlackboard(state: BlackboardState): void {
   state.updatedAt = new Date().toISOString();
   atomicWriteJson(getBlackboardPath(state.projectRoot), state);
+}
+
+export function updateBlackboard<T>(projectRoot: string, update: (state: BlackboardState) => T): T {
+  const root = path.resolve(projectRoot);
+  return withFileLock(getBlackboardPath(root), () => {
+    const state = loadBlackboard(root);
+    const result = update(state);
+    saveBlackboard(state);
+    return result;
+  });
 }
 
 export interface PostDeltaInput {
@@ -482,6 +491,7 @@ export function upsertTask(projectRoot: string, input: UpsertTaskInput): MeshTas
     const existing = input.id ? state.tasks.find((t) => t.id === input.id) : undefined;
 
     if (existing) {
+      if (existing.collaboration) throw new Error("Use mesh_collaborate to update this task.");
       existing.title = input.title.trim();
       existing.status = input.status;
       if (input.owner !== undefined) existing.owner = input.owner;

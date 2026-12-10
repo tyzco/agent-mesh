@@ -96,18 +96,24 @@ export function runCliCommand(
       if (stderr.length < maxBytes) stderr += chunk.toString("utf8");
     });
 
+    let killTimer: NodeJS.Timeout | undefined;
     const timer = setTimeout(() => {
       timedOut = true;
       child.kill("SIGTERM");
+      killTimer = setTimeout(() => child.kill("SIGKILL"), 1000);
     }, timeoutMs);
+    const clearTimers = () => {
+      clearTimeout(timer);
+      if (killTimer) clearTimeout(killTimer);
+    };
 
     child.on("close", (code) => {
-      clearTimeout(timer);
+      clearTimers();
       resolve({ exitCode: code, stdout: stdout.trim(), stderr: stderr.trim(), timedOut });
     });
 
     child.on("error", (err) => {
-      clearTimeout(timer);
+      clearTimers();
       resolve({ exitCode: -1, stdout: stdout.trim(), stderr: err.message, timedOut });
     });
   });

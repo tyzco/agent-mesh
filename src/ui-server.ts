@@ -340,7 +340,7 @@ export function startUiServer(options: UiServerOptions = {}): Promise<RunningUiS
           return sendJson(req, res, 401, { error: "Bearer token required for remote /mcp endpoint." });
         }
         const projectOverride = urlObj.searchParams.get("project") || defaultProject;
-        const mcpServer = createMeshMcpServer(path.resolve(projectOverride));
+        const mcpServer = createMeshMcpServer(path.resolve(projectOverride), safeDemo);
         const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined });
         res.on("close", () => {
           transport.close().catch(() => {});

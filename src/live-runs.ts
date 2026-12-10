@@ -339,8 +339,9 @@ export function startLiveRun(options: StartLiveRunOptions): LiveRunRecord {
       return;
     }
 
-    if (code !== 0) {
-      const err = `Exited with code ${code}`;
+    const parsed = adapter.parseOutput(fullStdout.trim(), fullStderr.trim());
+    if (code !== 0 || !parsed.trim()) {
+      const err = code === 0 ? "Worker returned no successful result." : `Exited with code ${code}`;
       recordDispatchUsage(decision.agent.id, "failed", err);
       upsertTask(projectRoot, {
         id: task.id,
@@ -356,7 +357,6 @@ export function startLiveRun(options: StartLiveRunOptions): LiveRunRecord {
     }
 
     recordDispatchUsage(decision.agent.id, "ok");
-    const parsed = adapter.parseOutput(fullStdout.trim(), fullStderr.trim());
     const mem = postDelta(projectRoot, {
       kind: "note",
       title: `Task ${task.id}: ${options.taskTitle}`,

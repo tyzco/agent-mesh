@@ -318,8 +318,9 @@ export async function dispatchTask(req: DispatchRequest): Promise<DispatchResult
   }
 
   const parsedOutput = adapter.parseOutput(run.stdout, run.stderr);
-  if (run.exitCode !== 0) {
-    const err = `Exit code ${run.exitCode}: ${(run.stderr || parsedOutput).slice(0, 240)}`;
+  if (run.exitCode !== 0 || !parsedOutput.trim()) {
+    const err = run.exitCode === 0 ? "Worker returned no successful result."
+      : `Exit code ${run.exitCode}: ${(run.stderr || parsedOutput).slice(0, 240)}`;
     recordDispatchUsage(decision.agent.id, "failed", err);
     upsertTask(projectRoot, {
       id: task.id,
